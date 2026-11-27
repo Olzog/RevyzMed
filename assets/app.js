@@ -86,7 +86,7 @@
   /* ------------------------------------------------------------ barre latérale */
   var openTree = load("rv.tree", {});
   function sidebar(active) {
-    var h = '<a class="ws" href="#/"><span class="ws-logo">R</span><span><b>RevyzMed</b><small>Fiches &amp; QCM</small></span></a>';
+    var h = '<a class="ws" href="#/"><span class="ws-logo">R</span><span><b>RevyzMed</b><small>QCM de révision</small></span></a>';
     h += '<div class="nav">';
     h += navLink("#/", "home", "Accueil", active === "home");
     h += navLink("#/recherche", "search", "Recherche", active === "search");
@@ -142,7 +142,7 @@
     window.scrollTo(0, 0);
     if (r === "a" && appOf(h[1])) return pageApp(h[1]);
     if (r === "s" && sepiOf(h[1])) return pageSepi(h[1]);
-    if (r === "l" && LESSONS[h[1]]) return pageLesson(h[1], h[2] || "fiche", h[3]);
+    if (r === "l" && LESSONS[h[1]]) return pageLesson(h[1]);
     if (r === "quiz" && session) return renderQuiz();
     if (r === "resultats" && session) return renderResults();
     if (r === "recherche") return pageSearch(h[1] || "");
@@ -157,7 +157,7 @@
     var all = stats(D.order), nLess = Object.keys(LESSONS).length;
     var lastL = load("rv.lastLesson", null);
     var h = cover("home") + '<div class="page wide fade"><div class="picon">' + ic("quiz") + "</div>";
-    h += '<h1 class="ptitle">RevyzMed</h1><p class="psub">Tes leçons remises au propre, et toutes les questions pour les maîtriser.</p>';
+    h += '<h1 class="ptitle">RevyzMed</h1><p class="psub">Toutes les questions pour maîtriser tes leçons.</p>';
     h += '<div class="tiles"><div class="tile"><b>' + nLess + '</b><span>leçons</span></div><div class="tile"><b>' + D.order.length + '</b><span>questions</span></div>' +
       '<div class="tile"><b>' + all.done + '</b><span>déjà faites</span></div><div class="tile"><b>' + (all.done ? pct(all.avg) : "—") + '</b><span>réussite moyenne</span></div></div>';
     if (lastL && LESSONS[lastL]) {
@@ -218,19 +218,15 @@
     var e = $("#err"); if (e) e.addEventListener("click", function () { startErrors(id); });
   }
 
-  /* ------------------------------------------------------------ leçon : fiche + questions */
-  function pageLesson(lid, tab, arg) {
+  /* ------------------------------------------------------------ leçon : questions */
+  function pageLesson(lid) {
     var L = LESSONS[lid], s = sepiOf(L.sepi), a = appOf(L.app), ids = BYLESSON[lid] || [], st = stats(ids);
     save("rv.lastLesson", lid);
     sidebar(lid); crumbs([["RevyzMed", "#/"], [a.name + " · " + s.name, "#/s/" + s.id], [L.short || L.title]]);
-    var h = cover(L.cover || s.cover) + '<div class="page' + (tab === "fiche" ? " wide" : "") + ' fade"><div class="picon">' + ic(a.icon) + "</div>";
+    var h = cover(L.cover || s.cover) + '<div class="page fade"><div class="picon">' + ic(a.icon) + "</div>";
     h += '<h1 class="ptitle">' + esc(L.title) + '</h1><p class="psub">' + esc(a.name) + " · " + esc(s.name) + " · " + ids.length + " questions" +
       (st.done ? " · " + pct(st.frac) + " faites, " + pct(st.avg) + " de réussite" : "") + "</p>";
-    h += '<div class="tabs"><a href="#/l/' + lid + '/fiche" class="' + (tab === "fiche" ? "on" : "") + '">Fiche de cours</a><a href="#/l/' + lid + '/questions" class="' + (tab !== "fiche" ? "on" : "") + '">Questions (' + ids.length + ")</a></div>";
-    if (tab === "fiche") {
-      h += '<div class="fiche-wrap"><article class="fiche" id="fiche">' + L.fiche + '</article><nav class="toc" id="toc"></nav></div>';
-      h += '<div class="btns" style="margin-top:30px"><a class="btn pri" href="#/l/' + lid + '/questions">' + ic("quiz") + "S'entraîner sur cette leçon " + ic("arrow", "go") + "</a></div>";
-    } else {
+    {
       var last = LAST[lid] || 0;
       h += '<div class="btns"><button class="btn pri" id="start">' + ic("play") + (last ? "Reprendre (question " + (last + 1) + ")" : "Commencer") + "</button>" +
         (last ? '<button class="btn" id="restart">Recommencer du début</button>' : "") +
@@ -251,8 +247,7 @@
     }
     h += "</div>";
     app.innerHTML = h;
-    if (tab === "fiche") setupFiche(arg);
-    else {
+    {
       $("#start").addEventListener("click", function () { startPractice(lid, LAST[lid] || 0); });
       var rs = $("#restart"); if (rs) rs.addEventListener("click", function () { startPractice(lid, 0); });
       $("#tst").addEventListener("click", function () { startTest(lid); });
@@ -260,39 +255,15 @@
       $$("[data-i]", app).forEach(function (b) { b.addEventListener("click", function () { startPractice(lid, +b.getAttribute("data-i")); }); });
     }
   }
-  function setupFiche(arg) {
-    var f = $("#fiche");
-    $$(".pg", f).forEach(function (m) { m.setAttribute("data-label", "p. " + m.getAttribute("data-page")); m.id = "pg-" + m.getAttribute("data-page"); });
-    var toc = '<b>Sommaire</b>', k = 0;
-    $$("h2, h3", f).forEach(function (hh) { hh.id = "s" + (k++); toc += '<a href="javascript:void 0" data-t="' + hh.id + '" class="' + hh.tagName.toLowerCase() + '">' + esc(hh.textContent) + "</a>"; });
-    $("#toc").innerHTML = toc;
-    $$("[data-t]", $("#toc")).forEach(function (a) { a.addEventListener("click", function () { var t = document.getElementById(a.getAttribute("data-t")); if (t) t.scrollIntoView({ behavior: "smooth" }); }); });
-    $$("img", f).forEach(function (im) { im.loading = "lazy"; im.addEventListener("click", function () { zoom(im.src); }); });
-    if (arg) {
-      var parts = arg.split("~"), pg = parts[0], term = parts[1];
-      if (term) highlight(f, term);
-      setTimeout(function () {
-        var target = term ? $("mark", f) : document.getElementById("pg-" + pg);
-        if (pg && !term) target = document.getElementById("pg-" + pg);
-        if (term) { var marks = $$("mark", f), pm = document.getElementById("pg-" + pg); target = marks.filter(function (m) { return !pm || (pm.compareDocumentPosition(m) & 4); })[0] || marks[0] || pm; }
-        if (target) { target.scrollIntoView({ block: "center" }); if (target.tagName !== "MARK" && target.nextElementSibling) target.nextElementSibling.classList.add("flash"); }
-      }, 60);
-    }
+  function zoom(src) {
+    var lb = $("#lightbox"), im = lb.querySelector("img");
+    im.classList.remove("big"); im.src = src; lb.hidden = false; lb.scrollTop = 0; document.body.style.overflow = "hidden";
   }
-  function highlight(root, term) {
-    var t = norm(term); if (!t) return;
-    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    nodes.forEach(function (n) {
-      var v = n.nodeValue, nv = norm(v), i = nv.indexOf(t);
-      if (i < 0) return;
-      var span = document.createElement("span"), out = "", last = 0;
-      while (i >= 0) { out += esc(v.slice(last, i)) + "<mark>" + esc(v.slice(i, i + t.length)) + "</mark>"; last = i + t.length; i = nv.indexOf(t, last); }
-      span.innerHTML = out + esc(v.slice(last)); n.parentNode.replaceChild(span, n);
-    });
-  }
-  function zoom(src) { var lb = $("#lightbox"); lb.querySelector("img").src = src; lb.hidden = false; }
-  $("#lightbox").addEventListener("click", function () { this.hidden = true; });
+  function closeZoom() { $("#lightbox").hidden = true; document.body.style.overflow = ""; }
+  $("#lightbox").addEventListener("click", function (e) {
+    if (e.target.tagName === "IMG") { e.target.classList.toggle("big"); return; }
+    closeZoom();
+  });
 
   /* ------------------------------------------------------------ sessions */
   var TYPE_LABEL = { qcm: "QCM", qcu: "QCU", order: "Remettre dans l'ordre", categorize: "Classer", match: "Relier", cloze: "Texte à trous", label: "Légender le schéma" };
@@ -517,7 +488,7 @@
     var cw = x1 - x0, chh = y1 - y0, src = "lessons/" + q.lesson + "/pages/" + r.doc + "-p" + r.page + ".jpg";
     var L = LESSONS[q.lesson];
     return '<div class="excerpt"><div class="crop" style="aspect-ratio:' + cw + " / " + chh + ";max-width:" + Math.round(440 * cw / chh) + "px" + '"><img src="' + src + '" alt="Extrait du cours" loading="lazy" style="width:' + (W / cw * 100) + "%;left:" + (-x0 / cw * 100) + "%;top:" + (-y0 / chh * 100) + '%"></div>' +
-      '<div class="cap"><span>Extrait du cours — ' + esc(L.short || L.title) + ", page " + r.page + '</span><span style="display:flex;gap:12px"><button data-full="' + src + '">Page entière</button><a href="#/l/' + q.lesson + "/fiche/" + r.page + '">Ouvrir la fiche</a></span></div></div>';
+      '<div class="cap"><span>Extrait du cours — ' + esc(L.short || L.title) + ", page " + r.page + '</span><span style="display:flex;gap:12px"><button data-full="' + src + '">Page entière</button></span></div></div>';
   }
 
   /* ------------------------------------------------------------ interactions */
@@ -692,7 +663,7 @@
 
   /* ------------------------------------------------------------ clavier */
   document.addEventListener("keydown", function (e) {
-    if (!$("#settings").hidden || !$("#lightbox").hidden) { if (e.key === "Escape") { $("#settings").hidden = true; $("#lightbox").hidden = true; } return; }
+    if (!$("#settings").hidden || !$("#lightbox").hidden) { if (e.key === "Escape") { $("#settings").hidden = true; closeZoom(); } return; }
     if (!session || !$("#qbody") || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     var q = Q[session.list[session.idx]], st = session.st[q.id];
     var k = e.key.toUpperCase();
@@ -754,18 +725,6 @@
   var SIDX = null;
   function buildIndex() {
     SIDX = [];
-    Object.keys(LESSONS).forEach(function (lid) {
-      var div = document.createElement("div"); div.innerHTML = LESSONS[lid].fiche;
-      var page = 1, buf = "";
-      function flush() { if (buf.trim()) SIDX.push({ k: "f", lid: lid, page: page, text: buf.replace(/\s+/g, " ").trim() }); buf = ""; }
-      (function walk(n) {
-        n.childNodes.forEach(function (c) {
-          if (c.nodeType === 1 && c.classList.contains("pg")) { flush(); page = +c.getAttribute("data-page"); return; }
-          if (c.nodeType === 3) buf += c.nodeValue + " "; else if (c.nodeType === 1) { walk(c); if (/^(P|LI|TD|TH|H\d|TR)$/.test(c.tagName)) buf += " \n"; }
-        });
-      })(div);
-      flush();
-    });
     D.order.forEach(function (id, i) {
       var q = Q[id], parts = [q.stem, q.explanation];
       (q.options || []).forEach(function (o) { parts.push(o.text); });
@@ -785,7 +744,7 @@
   function pageSearch(term) {
     sidebar("search"); crumbs([["RevyzMed", "#/"], ["Recherche"]]);
     if (!SIDX) buildIndex();
-    app.innerHTML = '<div class="page fade" style="padding-top:28px"><h1 class="ptitle" style="margin-top:6px">Recherche</h1><p class="psub">Dans les fiches de cours et dans les questions.</p>' +
+    app.innerHTML = '<div class="page fade" style="padding-top:28px"><h1 class="ptitle" style="margin-top:6px">Recherche</h1><p class="psub">Dans toutes les questions et leurs corrections.</p>' +
       '<label class="search">' + ic("search") + '<input id="sq" type="search" placeholder="Ex. : cartilage de conjugaison, cellules pariétales, GIST…" autocomplete="off"></label><div id="hits" style="margin-top:16px"></div></div>';
     var inp = $("#sq"); inp.value = term; inp.focus();
     var tmr = null;
@@ -793,13 +752,8 @@
       var t = inp.value.trim(), nt = norm(t), hits = $("#hits");
       try { history.replaceState(null, "", "#/recherche/" + encodeURIComponent(t)); } catch (e) {}
       if (nt.length < 2) { hits.innerHTML = '<p class="empty">Tape au moins 2 lettres.</p>'; return; }
-      var f = SIDX.filter(function (r) { return r.k === "f" && r.n.indexOf(nt) >= 0; }), qq = SIDX.filter(function (r) { return r.k === "q" && r.n.indexOf(nt) >= 0; });
+      var qq = SIDX.filter(function (r) { return r.k === "q" && r.n.indexOf(nt) >= 0; });
       var h = "";
-      h += '<h2 class="sec">Fiches de cours (' + f.length + ")</h2>";
-      h += f.slice(0, 40).map(function (r) {
-        var L = LESSONS[r.lid];
-        return '<a class="hit" href="#/l/' + r.lid + "/fiche/" + r.page + "~" + encodeURIComponent(t) + '"><div class="h">' + ic("doc") + esc(L.title) + ' <span class="tag gray">p. ' + r.page + '</span></div><div class="s">' + snippet(r.text, t) + "</div></a>";
-      }).join("") || '<p class="empty">Aucun résultat dans les fiches.</p>';
       h += '<h2 class="sec">Questions (' + qq.length + ")</h2>";
       h += qq.slice(0, 40).map(function (r) {
         var q = Q[r.id], L = LESSONS[q.lesson], i = BYLESSON[q.lesson].indexOf(r.id);
