@@ -1,14 +1,11 @@
 /* =====================================================================
    RevyzMed — connexion (Firebase)
-   Laisse vide pour utiliser le site sans compte.
-   Sinon, colle ici le bloc « firebaseConfig » de ton projet Firebase
-   (Paramètres du projet → Général → Vos applications → Config).
    ===================================================================== */
 window.REVYZ_CLOUD = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyDfAztxOKf-KC_dTb2tvkQ7RQfVGKXHxTo",
+  authDomain: "revyzmed.firebaseapp.com",
+  projectId: "revyzmed",
+  storageBucket: "revyzmed.firebasestorage.app",
+  messagingSenderId: "1047175500006",
+  appId: "1:1047175500006:web:aee9996f98d36461f52b27"
 };
