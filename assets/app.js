@@ -10,7 +10,9 @@
 
   /* ------------------------------------------------------------ stockage */
   function load(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
-  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  var SYNC_KEYS = { "rv.progress": 1, "rv.last": 1, "rv.lastLesson": 1, "rv.settings": 1, "rv.resetAt": 1 };
+  var Cloud = { dirty: function () {} };   // remplacé par cloudInit() si la connexion est configurée
+  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} if (SYNC_KEYS[k]) Cloud.dirty(); }
   var S = Object.assign({ timer: false, timerMode: "q", timerQ: 60, timerT: 25, timerBank: false, instant: false, n: 20 }, load("rv.settings", {}));
   var P = load("rv.progress", {});      // qid -> {s: dernier score 0..1, a: nb tentatives, b: meilleur, t: date}
   var LAST = load("rv.last", {});       // lesson -> index de la dernière question
@@ -78,8 +80,8 @@
     ["orange", "Orange", "radial-gradient(circle at 35% 28%, #ffb03b, #f04e0c 78%)"], ["pink", "Rose", "radial-gradient(circle at 35% 28%, #ff5aa5, #c0105f 78%)"],
     ["purple", "Violet", "radial-gradient(circle at 35% 28%, #c37bff, #6327d6 78%)"], ["slate", "Ardoise", "radial-gradient(circle at 35% 28%, #a9b8d6, #4a587a 78%)"]];
   function mode() { return document.documentElement.getAttribute("data-mode"); }
-  function setMode(m) { document.documentElement.setAttribute("data-mode", m); try { localStorage.setItem("rv.mode", m); } catch (e) {} $("#modeIc").innerHTML = IC[m === "dark" ? "sun" : "moon"]; syncSettings(); }
-  function setPal(p) { document.documentElement.setAttribute("data-palette", p); try { localStorage.setItem("rv.palette", p); } catch (e) {} syncSettings(); }
+  function setMode(m) { document.documentElement.setAttribute("data-mode", m); try { localStorage.setItem("rv.mode", m); } catch (e) {} Cloud.dirty(); $("#modeIc").innerHTML = IC[m === "dark" ? "sun" : "moon"]; syncSettings(); }
+  function setPal(p) { document.documentElement.setAttribute("data-palette", p); try { localStorage.setItem("rv.palette", p); } catch (e) {} Cloud.dirty(); syncSettings(); }
   $("#modeIc").innerHTML = IC[mode() === "dark" ? "sun" : "moon"];
   $("#modeBtn").addEventListener("click", function () { setMode(mode() === "dark" ? "light" : "dark"); });
 
@@ -221,7 +223,7 @@
   /* ------------------------------------------------------------ leçon : questions */
   function pageLesson(lid) {
     var L = LESSONS[lid], s = sepiOf(L.sepi), a = appOf(L.app), ids = BYLESSON[lid] || [], st = stats(ids);
-    save("rv.lastLesson", lid);
+    if (load("rv.lastLesson", null) !== lid) save("rv.lastLesson", lid);
     sidebar(lid); crumbs([["RevyzMed", "#/"], [a.name + " · " + s.name, "#/s/" + s.id], [L.short || L.title]]);
     var h = cover(L.cover || s.cover) + '<div class="page fade"><div class="picon">' + ic(a.icon) + "</div>";
     h += '<h1 class="ptitle">' + esc(L.title) + '</h1><p class="psub">' + esc(a.name) + " · " + esc(s.name) + " · " + ids.length + " questions" +
@@ -796,9 +798,207 @@
   $("#nP").addEventListener("click", function () { S.n = Math.min(80, S.n + 5); commit(); });
   $("#sReset").addEventListener("click", function () {
     var b = this; if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Confirmer ?"; return; }
-    P = {}; LAST = {}; save("rv.progress", P); save("rv.last", LAST); b.textContent = "Effacé ✓"; delete b.dataset.armed;
+    P = {}; LAST = {}; save("rv.resetAt", Date.now()); save("rv.progress", P); save("rv.last", LAST); b.textContent = "Effacé ✓"; delete b.dataset.armed;
   });
   new MutationObserver(function () { if (M.hidden && !/quiz|resultats/.test(location.hash)) route(); }).observe(M, { attributes: true, attributeFilter: ["hidden"] });
 
+
+  /* ------------------------------------------------------------ compte & synchronisation (Firebase) */
+  function cloudInit() {
+    var CFG = window.REVYZ_CLOUD || {};
+    if (!CFG.apiKey || !CFG.projectId) return;            // pas configuré : site sans compte
+    var auth = null, db = null, user = null, unsub = null, tmr = null, lastSync = 0, state = "", busy = false;
+
+    /* --- données synchronisées --- */
+    function canon(o) {
+      if (Array.isArray(o)) return "[" + o.map(canon).join(",") + "]";
+      if (o && typeof o === "object") return "{" + Object.keys(o).sort().map(function (k) { return JSON.stringify(k) + ":" + canon(o[k]); }).join(",") + "}";
+      return JSON.stringify(o === undefined ? null : o);
+    }
+    function local() {
+      var m = null, p = null; try { m = localStorage.getItem("rv.mode"); p = localStorage.getItem("rv.palette"); } catch (e) {}
+      return { v: 1, at: load("rv.changedAt", 0), resetAt: load("rv.resetAt", 0), progress: P, last: LAST, lastLesson: load("rv.lastLesson", null), settings: S, mode: m, palette: p };
+    }
+    function core(d) { return canon({ r: d.resetAt || 0, p: d.progress || {}, l: d.last || {}, ll: d.lastLesson || null, s: d.settings || {}, m: d.mode || null, c: d.palette || null }); }
+    function merge(a, b) {
+      var r = Math.max(a.resetAt || 0, b.resetAt || 0), pr = {}, newer = (b.at || 0) > (a.at || 0) ? b : a, older = newer === a ? b : a;
+      [a.progress || {}, b.progress || {}].forEach(function (src) {
+        Object.keys(src).forEach(function (id) {
+          var e = src[id]; if (!e || (r && (e.t || 0) < r)) return;
+          if (!pr[id] || (e.t || 0) > (pr[id].t || 0)) pr[id] = e;
+        });
+      });
+      function pick(k) { return newer[k] != null ? newer[k] : older[k]; }
+      var last = pick("last") || {};
+      if (r > (newer.at || 0)) last = {};
+      return { v: 1, at: Math.max(a.at || 0, b.at || 0), resetAt: r, progress: pr, last: last, lastLesson: pick("lastLesson"), settings: pick("settings") || {}, mode: pick("mode"), palette: pick("palette") };
+    }
+    function apply(d) {
+      P = d.progress || {}; LAST = d.last || {};
+      Object.keys(d.settings || {}).forEach(function (k) { S[k] = d.settings[k]; });
+      try {
+        localStorage.setItem("rv.progress", JSON.stringify(P)); localStorage.setItem("rv.last", JSON.stringify(LAST));
+        localStorage.setItem("rv.settings", JSON.stringify(S)); localStorage.setItem("rv.changedAt", JSON.stringify(d.at || 0));
+        localStorage.setItem("rv.resetAt", JSON.stringify(d.resetAt || 0));
+        if (d.lastLesson) localStorage.setItem("rv.lastLesson", JSON.stringify(d.lastLesson));
+        if (d.mode) { localStorage.setItem("rv.mode", d.mode); document.documentElement.setAttribute("data-mode", d.mode); $("#modeIc").innerHTML = IC[d.mode === "dark" ? "sun" : "moon"]; }
+        if (d.palette) { localStorage.setItem("rv.palette", d.palette); document.documentElement.setAttribute("data-palette", d.palette); }
+      } catch (e) {}
+      if ($("#settings").hidden && !/quiz|resultats/.test(location.hash)) route();
+    }
+    function hhmm(t) { var d = new Date(t); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+    function setState(s) { state = s; accountRow(); }
+    function push() {
+      clearTimeout(tmr); tmr = null;
+      if (!user || !db) return;
+      var uid = user.uid;
+      setState("sync");
+      db.collection("revyz").doc(uid).set({ data: JSON.stringify(local()), at: firebase.firestore.FieldValue.serverTimestamp() })
+        .then(function () { if (user && user.uid === uid) { lastSync = Date.now(); setState("ok"); } })
+        .catch(function () { setState("off"); });
+    }
+    Cloud.dirty = function () {
+      try { localStorage.setItem("rv.changedAt", JSON.stringify(Date.now())); } catch (e) {}
+      if (!user) return;
+      setState("wait"); clearTimeout(tmr); tmr = setTimeout(push, 1500);
+    };
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden" && tmr) push(); });
+    window.addEventListener("pagehide", function () { if (tmr) push(); });
+
+    function listen() {
+      if (unsub) unsub();
+      unsub = db.collection("revyz").doc(user.uid).onSnapshot(function (snap) {
+        if (snap.metadata.hasPendingWrites) return;
+        var remote = null;
+        if (snap.exists) { try { remote = JSON.parse(snap.data().data); } catch (e) {} }
+        var mine = local();
+        if (!remote) { push(); return; }                          // premier appareil : on envoie
+        var m = merge(mine, remote);
+        if (core(m) !== core(mine)) apply(m);
+        if (core(m) !== core(remote)) push(); else { lastSync = Date.now(); setState("ok"); }
+      }, function () { setState("off"); });
+    }
+
+    /* --- portail de connexion --- */
+    var portal = document.createElement("div");
+    portal.className = "portal"; portal.hidden = true;
+    portal.innerHTML =
+      '<div class="pcard">' +
+      '<div class="p-logo">R</div><h1>RevyzMed</h1>' +
+      '<p class="p-sub">Connecte-toi pour retrouver ta progression sur PC, iPad et iPhone.</p>' +
+      '<div class="seg p-tabs"><button type="button" data-m="login" class="on">Connexion</button><button type="button" data-m="signup">Créer un compte</button></div>' +
+      '<form id="pForm" novalidate>' +
+      '<label class="p-field"><span>Adresse mail</span><input id="pEmail" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>' +
+      '<label class="p-field" id="pPwWrap"><span>Mot de passe</span><span class="p-pw"><input id="pPw" type="password" autocomplete="current-password" required minlength="6">' +
+      '<button type="button" id="pEye" aria-label="Afficher le mot de passe">👁</button></span></label>' +
+      '<div class="p-msg" id="pMsg" role="status"></div>' +
+      '<button class="btn pri lg p-go" id="pGo" type="submit">Se connecter</button>' +
+      "</form>" +
+      '<div class="p-links"><button type="button" class="btn ghost sm" id="pForgot">Mot de passe oublié ?</button>' +
+      '<button type="button" class="btn ghost sm" id="pGuest">Continuer sans compte</button></div>' +
+      "</div>";
+    document.body.appendChild(portal);
+    var mode = "login";
+    function msg(t, ok) { var e = $("#pMsg"); e.textContent = t || ""; e.className = "p-msg" + (t ? (ok ? " ok" : " ko") : ""); }
+    function pMode(m) {
+      mode = m; msg("");
+      $$(".p-tabs button", portal).forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-m") === m); });
+      $(".p-tabs", portal).style.display = m === "forgot" ? "none" : "";
+      $("#pPwWrap").style.display = m === "forgot" ? "none" : "";
+      $("#pPw").setAttribute("autocomplete", m === "signup" ? "new-password" : "current-password");
+      $("#pGo").textContent = m === "login" ? "Se connecter" : m === "signup" ? "Créer mon compte" : "Recevoir le lien par mail";
+      $("#pForgot").textContent = m === "forgot" ? "← Retour à la connexion" : "Mot de passe oublié ?";
+    }
+    $$(".p-tabs button", portal).forEach(function (b) { b.addEventListener("click", function () { pMode(b.getAttribute("data-m")); }); });
+    $("#pForgot").addEventListener("click", function () { pMode(mode === "forgot" ? "login" : "forgot"); });
+    $("#pEye").addEventListener("click", function () { var i = $("#pPw"); i.type = i.type === "password" ? "text" : "password"; });
+    $("#pGuest").addEventListener("click", function () { save("rv.guest", 1); hidePortal(); });
+    function errText(e) {
+      var c = (e && e.code) || "";
+      return ({
+        "auth/invalid-credential": "Adresse ou mot de passe incorrect.",
+        "auth/invalid-login-credentials": "Adresse ou mot de passe incorrect.",
+        "auth/wrong-password": "Adresse ou mot de passe incorrect.",
+        "auth/user-not-found": "Aucun compte avec cette adresse : crée-en un.",
+        "auth/invalid-email": "Adresse mail invalide.",
+        "auth/missing-email": "Indique ton adresse mail.",
+        "auth/missing-password": "Indique ton mot de passe.",
+        "auth/email-already-in-use": "Un compte existe déjà avec cette adresse : connecte-toi.",
+        "auth/weak-password": "Mot de passe trop court (6 caractères minimum).",
+        "auth/too-many-requests": "Trop de tentatives : réessaie dans quelques minutes.",
+        "auth/network-request-failed": "Pas de connexion Internet.",
+        "auth/unauthorized-domain": "Ce site n'est pas autorisé dans Firebase (Authentication → Paramètres → Domaines autorisés).",
+        "auth/operation-not-allowed": "La connexion par adresse mail n'est pas activée dans Firebase."
+      })[c] || "Erreur : " + ((e && e.message) || c || "inconnue");
+    }
+    $("#pForm").addEventListener("submit", function (ev) {
+      ev.preventDefault(); if (busy || !auth) return;
+      var em = $("#pEmail").value.trim(), pw = $("#pPw").value;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return msg("Adresse mail invalide.");
+      if (mode !== "forgot" && pw.length < 6) return msg("Mot de passe trop court (6 caractères minimum).");
+      busy = true; $("#pGo").disabled = true; msg("Un instant…", true);
+      var pr = mode === "login" ? auth.signInWithEmailAndPassword(em, pw)
+        : mode === "signup" ? auth.createUserWithEmailAndPassword(em, pw)
+        : auth.sendPasswordResetEmail(em);
+      pr.then(function () {
+        if (mode === "forgot") { msg("Si un compte existe, un mail vient d'être envoyé à " + em + " (regarde aussi les spams). Choisis un nouveau mot de passe puis reviens te connecter.", true); setTimeout(function () { pMode("login"); msg("Mail envoyé ✓ — connecte-toi avec ton nouveau mot de passe.", true); }, 6000); }
+        else msg("");
+      }).catch(function (e) { msg(errText(e)); })
+        .then(function () { busy = false; $("#pGo").disabled = false; });
+    });
+    function showPortal() { $("#settings").hidden = true; portal.hidden = false; pMode("login"); var a = load("rv.account", ""); if (a) $("#pEmail").value = a; document.body.style.overflow = "hidden"; }
+    function hidePortal() { portal.hidden = true; document.body.style.overflow = ""; }
+
+    /* --- ligne « Compte » dans les paramètres --- */
+    var row = document.createElement("div");
+    row.className = "srow"; row.id = "sAccount";
+    var head = $("#settings .mhead"); head.parentNode.insertBefore(row, head.nextSibling);
+    function accountRow() {
+      var st = { sync: "Synchronisation…", wait: "Modifications en attente…", off: "Hors ligne : sera synchronisé dès que possible", ok: lastSync ? "Synchronisé à " + hhmm(lastSync) : "Synchronisé" }[state] || "Connexion…";
+      row.innerHTML = user
+        ? '<div class="sl"><b>Compte</b><span>' + esc(user.email) + " · " + st + '</span></div><button class="btn sm" id="sLogout">Se déconnecter</button>'
+        : '<div class="sl"><b>Compte</b><span>Non connecté : progression enregistrée sur cet appareil seulement</span></div><button class="btn sm pri" id="sLogin">Se connecter</button>';
+      var lo = $("#sLogout"), li = $("#sLogin");
+      if (lo) lo.addEventListener("click", function () {
+        if (!lo.dataset.armed) { lo.dataset.armed = 1; lo.textContent = "Confirmer ?"; return; }
+        if (tmr) push();
+        setTimeout(function () {
+          auth.signOut().then(function () {
+            P = {}; LAST = {};
+            ["rv.progress", "rv.last", "rv.lastLesson", "rv.changedAt", "rv.resetAt", "rv.guest"].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+            location.hash = "#/"; route();
+          });
+        }, tmr ? 800 : 0);
+      });
+      if (li) li.addEventListener("click", function () { try { localStorage.removeItem("rv.guest"); } catch (e) {} showPortal(); });
+      var rs = $("#sReset"); if (rs) rs.parentNode.querySelector(".sl span").textContent = user ? "Efface ta progression sur tous tes appareils" : "Efface la progression enregistrée sur cet appareil";
+    }
+    accountRow();
+
+    /* --- chargement de Firebase (fichiers locaux) --- */
+    function loadJs(src) { return new Promise(function (ok, ko) { var s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); }); }
+    var V = "assets/vendor/";
+    loadJs(V + "firebase-app-compat.js").then(function () { return loadJs(V + "firebase-auth-compat.js"); })
+      .then(function () { return loadJs(V + "firebase-firestore-compat.js"); })
+      .then(function () {
+        firebase.initializeApp(CFG);
+        auth = firebase.auth(); auth.languageCode = "fr";
+        db = firebase.firestore();
+        auth.onAuthStateChanged(function (u) {
+          user = u || null;
+          if (user) {
+            save("rv.account", user.email); try { localStorage.removeItem("rv.guest"); } catch (e) {}
+            hidePortal(); setState("sync"); listen();
+          } else {
+            if (unsub) { unsub(); unsub = null; }
+            setState("");
+            if (!load("rv.guest", 0)) showPortal();
+          }
+        });
+      })
+      .catch(function () { accountRow(); });
+  }
+
   route();
+  cloudInit();
 })();

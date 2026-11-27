@@ -531,3 +531,32 @@ h1, h2, h3, h4, h5 { font-family: var(--head); }
   .qstem { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ------------------------------------------------------------ portail de connexion */
+.portal { position: fixed; inset: 0; z-index: 90; overflow: auto; display: grid; place-items: center; padding: 24px 16px;
+  background: radial-gradient(1200px 600px at 15% -10%, color-mix(in srgb, var(--g2) 35%, transparent), transparent 60%),
+              radial-gradient(900px 500px at 110% 110%, color-mix(in srgb, var(--g1) 22%, transparent), transparent 60%), var(--bg);
+  animation: fade .25s both; }
+.portal[hidden] { display: none; }
+.pcard { width: min(440px, 100%); background: var(--card); border: 2px solid var(--line); border-radius: 28px; box-shadow: var(--pop); padding: 30px 26px 20px; text-align: center; }
+.p-logo { width: 74px; height: 74px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center; font: 900 36px var(--head); color: #0e1120;
+  background: radial-gradient(circle at 35% 28%, var(--g1), var(--g2) 80%); box-shadow: 0 0 0 5px color-mix(in srgb, var(--g2) 35%, transparent), 0 12px 30px color-mix(in srgb, var(--g2) 45%, transparent); animation: pulse 3s ease-in-out infinite; }
+.pcard h1 { font: 900 30px var(--head); margin: 0 0 4px; letter-spacing: .3px; }
+.p-sub { color: var(--muted); font-size: 14.5px; margin: 0 0 18px; }
+.p-tabs { margin-bottom: 16px; }
+#pForm { text-align: left; }
+.p-field { display: block; margin-bottom: 12px; }
+.p-field > span:first-child { display: block; font-size: 13px; font-weight: 600; color: var(--soft); margin: 0 0 6px 6px; }
+.p-field input { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; color: var(--text); background: var(--card-2); border: 2px solid var(--line-2); border-radius: 999px; padding: 12px 18px; outline: 0; transition: border-color .2s, box-shadow .2s; }
+.p-field input:focus { border-color: var(--g1); box-shadow: 0 0 0 4px color-mix(in srgb, var(--g1) 20%, transparent); }
+.p-pw { position: relative; display: block; }
+.p-pw input { padding-right: 50px; }
+.p-pw button { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: none; font-size: 17px; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; opacity: .7; }
+.p-pw button:hover { opacity: 1; background: var(--hover); }
+.p-msg { min-height: 0; font-size: 13.5px; border-radius: 14px; margin: 4px 0 12px; }
+.p-msg.ko, .p-msg.ok { padding: 10px 14px; }
+.p-msg.ko { color: var(--ko); background: var(--ko-bg); }
+.p-msg.ok { color: var(--corr-txt); background: var(--corr-bg); }
+.p-go { width: 100%; justify-content: center; }
+.p-links { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+#sAccount .sl span { word-break: break-word; }
